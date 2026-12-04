@@ -35,7 +35,7 @@ function datosDePrueba({ nivel = "aal1", factores = [{ id: "f1", factor_type: "t
       ],
       card_events: [], feed: [], vuelos_vigilados: [], vuelos: [],
       contratos: [
-        { clave: "AAA1", cliente: "Cliente Alfa", razon_social: "Alfa de Prueba SA", ebi: "Persona Uno", matricula: "XA-AAA", equipo: "Equipo X", esquema: "Direct", participacion: 15, horas_anio: 75, fijo_anual_usd: 123456.7, directo_usd_h: 4000, vence: "2030-12-31", vence_estimado: false, verificado_al: "2026-12-01", reglas: "Aviso mínimo de 24 h.", fuentes: "carátula de prueba" },
+        { clave: "AAA1", cliente: "Cliente Alfa", razon_social: "Alfa de Prueba SA", ebi: "Persona Uno", matricula: "XA-AAA", equipo: "Equipo X", esquema: "Direct", participacion: 15, horas_anio: 75, fijo_anual_usd: 123456.7, directo_usd_h: 4000, inicio: "2020-12-31", vence: "2030-12-31", anios: 10, vence_estimado: false, verificado_al: "2026-12-01", reglas: "Aviso mínimo de 24 h.", fuentes: "carátula de prueba", horas_contrato: 115.3167, horas_voladas: 55.34, horas_faltantes: 59.98, suite_al: "2026-12-04", ejecutiva: "Ejecutiva Uno" },
         { clave: "BBB2", cliente: "Cliente Beta", matricula: "XA-BBB", equipo: "Equipo Y", esquema: "Efficient", participacion: 10, vence: "2028-12-31", vence_estimado: true, verificado_al: null },
       ],
     },
@@ -180,6 +180,11 @@ caso("Con solo la contraseña pide el código y NO lee contratos; código malo a
   assert.equal(ts.length, 2, ts.join("\n"));
   assert.match(ts[0], /AAA1.*verificado.*Cliente Alfa/);
   assert.match(ts[0], /USD 123,457/);
+  assert.match(ts[0], /Horas del contrato\s*115:19 h/);
+  assert.match(ts[0], /Voladas\s*55:20 h/);
+  assert.match(ts[0], /Pendientes\s*59:59 h · sistema al 4 dic 2026/);
+  assert.match(ts[0], /Vigencia\s*31 dic 2020 – 31 dic 2030 \(10 años\)/);
+  assert.ok(!/Vence\s*31 dic 2030/.test(ts[0]), "con vigencia no se repite «Vence»");
   assert.match(ts[1], /BBB2.*sin verificar/);
   assert.match(ts[1], /\(estimado\)/);
   lecturas = await page.evaluate(() => window.__log.filter(x => x[0] === "lee-contratos"));
