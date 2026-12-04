@@ -136,6 +136,8 @@ async function abrirApp({ datos = datosDePrueba(), viewport = { width: 1280, hei
   page.on("dialog", d => { page.__dialogos.push(d.message()); d.type() === "confirm" ? d.accept() : d.dismiss() });
   page.__dialogos = [];
   await page.addInitScript(instalarFalso, datos);
+  // Reloj fijo: el periodo anual se calcula contra «hoy».
+  await page.clock.setFixedTime(new Date("2026-12-04T12:00:00-06:00"));
   await page.goto(ORIGEN + "/");
   await page.waitForSelector("#app:not(.hidden)");
   return { page, ctx };
@@ -185,12 +187,50 @@ caso("Con solo la contraseña pide el código y NO lee contratos; código malo a
   assert.match(ts[0], /Pendientes\s*59:59 h · sistema al 4 dic 2026/);
   assert.match(ts[0], /Vigencia\s*31 dic 2020 – 31 dic 2030 \(10 años\)/);
   assert.ok(!/Vence\s*31 dic 2030/.test(ts[0]), "con vigencia no se repite «Vence»");
+  assert.match(ts[0], /Periodo actual\s*6 de 10 · hasta 31 dic 2026/);
+  assert.match(ts[0], /Inicio del periodo\s*31 dic 2025 \(por aniversario\)/);
+  assert.match(ts[0], /Horas por periodo\s*11:32 h \(total ÷ años\)/);
+  assert.match(ts[0], /Voladas en el periodo\s*sin dato del sistema todavía/);
+  assert.ok(!/Por volar en el periodo/.test(ts[0]), "sin voladas del periodo no se resta nada");
+  assert.ok(!/Horas\/año/.test(ts[0]), "con periodo no se repite Horas/año");
+  assert.match(ts[0], /Directo por hora\s*USD 4,000/);
   assert.match(ts[1], /BBB2.*sin verificar/);
   assert.match(ts[1], /\(estimado\)/);
   lecturas = await page.evaluate(() => window.__log.filter(x => x[0] === "lee-contratos"));
   assert.deepEqual(lecturas.map(x => x[1]), ["aal2"], "solo se lee ya con aal2");
   assert.equal(await page.locator("#ctrN").textContent(), "2");
   await capturar(page, "1-contratos");
+  assert.deepEqual(await escrituras(page), []);
+  await ctx.close();
+});
+
+caso("Periodo anual: fecha de Cobranza, horas del periodo, voladas, directo vigente y última anualidad", async () => {
+  const datos = datosDePrueba({ nivel: "aal2" });
+  datos.tablas.contratos = [
+    { clave: "CCC3", cliente: "Cliente Gama", inicio: "2024-09-14", vence: "2029-09-14", anios: 5, periodo_inicio: "2026-09-14", horas_contrato: 250, horas_voladas: 80, horas_faltantes: 170, suite_al: "2026-12-04", horas_periodo: 50, horas_voladas_periodo: 12.5, periodo_al: "2026-12-01", directo_vigente_usd_h: 3729, directo_vigente_anio: 2026, directo_usd_h: 3000, anualidad_ultima_usd: 186450, anualidad_ultima_periodo: "Año 3, pagada", verificado_al: "2026-12-04" },
+    { clave: "DDD4", cliente: "Cliente Delta", inicio: "2026-10-13", vence: "2036-10-13", anios: 10, horas_contrato: 1200, horas_voladas: 16.12, horas_faltantes: 1183.88, suite_al: "2026-12-04" },
+    { clave: "EEE5", cliente: "Cliente Épsilon", inicio: "2020-01-28", vence: "2023-01-28", anios: 3, horas_contrato: 360, horas_voladas: 322.72, horas_faltantes: 37.28, suite_al: "2026-12-04" },
+  ];
+  const { page, ctx } = await abrirApp({ datos });
+  await pestana(page, "Contratos");
+  await page.waitForSelector("#ctrLista .ctr");
+  const [g, d, e] = await tarjetas(page);
+  assert.match(g, /Periodo actual\s*3 de 5 · hasta 14 sep 2027/);
+  assert.match(g, /Inicio del periodo\s*14 sep 2026(?! \(por)/);
+  assert.match(g, /Horas por periodo\s*50:00 h(?! \()/);
+  assert.match(g, /Voladas en el periodo\s*12:30 h · al 1 dic 2026/);
+  assert.match(g, /Por volar en el periodo\s*37:30 h/);
+  assert.match(g, /Directo vigente\s*USD 3,729 por hora \(2026\)/);
+  assert.ok(!/Directo por hora/.test(g), "con directo vigente no se muestra el de la cartera");
+  assert.match(g, /Última anualidad\s*USD 186,450 · Año 3, pagada/);
+  // Primer año del contrato: lo volado en el periodo es lo volado en el contrato.
+  assert.match(d, /Periodo actual\s*1 de 10 · hasta 13 oct 2027/);
+  assert.match(d, /Horas por periodo\s*120:00 h \(total ÷ años\)/);
+  assert.match(d, /Voladas en el periodo\s*16:07 h · al 4 dic 2026/);
+  assert.match(d, /Por volar en el periodo\s*103:53 h/);
+  assert.match(e, /Periodo actual\s*contrato vencido/);
+  assert.ok(!/Inicio del periodo/.test(e));
+  await capturar(page, "4-periodo");
   assert.deepEqual(await escrituras(page), []);
   await ctx.close();
 });
