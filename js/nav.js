@@ -61,11 +61,16 @@ export function mostrarTema(id) {
   alCambiarTema();
 }
 
+// Avisa cuando se abre una pestaña, por callback para no importar los módulos de cada vista.
+let alAbrirTab = () => {};
+export const onTabChange = fn => { alAbrirTab = fn };
+
 export function showTab(v) {
   app.curtab = v;
   const idx = TABS[app.cur].indexOf(v);
   document.querySelectorAll(".tab").forEach((x,i) => x.classList.toggle("on", i === idx));
   document.querySelectorAll(".view").forEach(s => s.classList.toggle("on", s.dataset.v === v));
+  alAbrirTab(v);
 }
 
 export function initBoardSwitch(alCambiar) {
