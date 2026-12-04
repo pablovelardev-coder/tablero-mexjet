@@ -23,6 +23,28 @@ const pct = n => n == null || n === "" ? "" : (+n).toLocaleString("es-MX", { max
 // Horas en h:mm, como las lleva el sistema (115.32 → 115:19).
 const hm = n => { if (n == null || n === "") return ""; const t = Math.round(Math.abs(+n) * 60); return (+n < 0 ? "−" : "") + Math.floor(t / 60).toLocaleString("es-MX") + ":" + String(t % 60).padStart(2, "0") + " h" };
 
+// Fechas como texto AAAA-MM-DD (sin husos horarios de por medio).
+const hoyISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` };
+const masAnios = (iso, k) => { const [a, m, d] = iso.slice(0, 10).split("-"); return `${+a + k}-${m}-${m === "02" && d === "29" ? "28" : d}` };
+
+// Periodo anual vigente. Si Cobranza dio la fecha (periodo_inicio) manda esa; si no, se cuenta
+// por aniversario desde el inicio del contrato y se avisa que es cálculo.
+export function periodoActual(x, hoy = hoyISO()) {
+  const base = x.inicio && x.inicio.slice(0, 10);
+  let ini = x.periodo_inicio && x.periodo_inicio.slice(0, 10), n = null, calculado = false;
+  if (ini) {
+    if (base) { n = 1; while (masAnios(base, n) <= ini) n++ }
+  } else if (base && base <= hoy) {
+    n = 1; while (masAnios(base, n) <= hoy) n++;
+    ini = masAnios(base, n - 1); calculado = true;
+  }
+  if (!ini) return null;
+  // La fecha de Cobranza ya quedó atrás un año o más: se avanza por aniversario.
+  while (masAnios(ini, 1) <= hoy) { ini = masAnios(ini, 1); if (n) n++; calculado = true }
+  const vencido = x.vence && x.vence.slice(0, 10) <= hoy;
+  return { n, ini, fin: masAnios(ini, 1), calculado, vencido };
+}
+
 function cuerpo(html) { const c = $("ctrCuerpo"); if (c) c.innerHTML = html; return c }
 
 // Se llama al abrir la pestaña. Decide si pide código, ofrece activarlo o ya lee.
@@ -136,14 +158,39 @@ function tarjeta(x) {
     ["Voladas", hm(x.horas_voladas)],
     ["Pendientes", hm(x.horas_faltantes) + (x.suite_al ? ` · sistema al ${fecha(x.suite_al)}` : "")],
   ] : [];
+  // Periodo anual vigente: horas del periodo y lo volado en él, tal cual lo da el sistema.
+  const p = periodoActual(x);
+  const periodo = p ? (p.vencido ? [["Periodo actual", "contrato vencido"]] : (() => {
+    const total = +x.anios || null;
+    const hPer = x.horas_periodo != null ? [+x.horas_periodo, ""]
+      : +x.horas_contrato > 0 && total ? [x.horas_contrato / total, " (total ÷ años)"]
+      : x.horas_anio != null && x.horas_anio !== "" && !isNaN(+x.horas_anio) ? [+x.horas_anio, " (cartera, sin verificar)"] : null;
+    // Lo volado en el periodo: el dato de Cobranza/sistema si es de este periodo; en el
+    // primer año del contrato es lo mismo que lo volado en todo el contrato.
+    const [vol, corte] = x.horas_voladas_periodo != null && x.periodo_al && x.periodo_al >= p.ini ? [+x.horas_voladas_periodo, x.periodo_al]
+      : p.n === 1 && x.horas_voladas != null ? [+x.horas_voladas, x.suite_al] : [null, null];
+    return [
+      ["Periodo actual", `${p.n ? p.n + (total ? ` de ${total}` : "") + " · " : ""}hasta ${fecha(p.fin)}`],
+      ["Inicio del periodo", fecha(p.ini) + (p.calculado ? " (por aniversario)" : "")],
+      ["Horas por periodo", hPer ? hm(hPer[0]) + hPer[1] : ""],
+      ["Voladas en el periodo", vol != null ? hm(vol) + (corte ? ` · al ${fecha(corte)}` : "") : "sin dato del sistema todavía"],
+      ["Por volar en el periodo", hPer && vol != null ? hm(hPer[0] - vol) : ""],
+    ];
+  })()) : [];
+  const directo = x.directo_vigente_usd_h != null
+    ? ["Directo vigente", usd(x.directo_vigente_usd_h) + " por hora" + (x.directo_vigente_anio ? ` (${x.directo_vigente_anio})` : "")]
+    : ["Directo por hora", usd(x.directo_usd_h)];
+  const anualidad = ["Última anualidad", x.anualidad_ultima_usd != null ? usd(x.anualidad_ultima_usd) + (x.anualidad_ultima_periodo ? ` · ${x.anualidad_ultima_periodo}` : "") : ""];
   const datos = [
     ["Vigencia", vigencia],
+    ...periodo,
     ["Equipo", [x.equipo, x.matricula, x.anio_avion].filter(Boolean).join(" · ")],
     ["Esquema", [x.paquete || x.esquema, pct(x.participacion)].filter(Boolean).join(" · ")],
     ...horas,
-    ["Horas/año", x.horas_anio], ["Horas por punto", x.horas_por_punto],
+    ["Horas/año", periodo.length ? "" : x.horas_anio], ["Horas por punto", x.horas_por_punto],
     ["Inversión", usd(x.inversion_usd)], ["Prenda", usd(x.prenda_usd)],
-    ["Fijo anual", usd(x.fijo_anual_usd)], ["Directo por hora", usd(x.directo_usd_h)],
+    directo, anualidad,
+    ["Fijo anual", usd(x.fijo_anual_usd)],
     ["Combustible", x.combustible], ["Pagos", x.anualidad],
     ["Comprador", x.ebi], ["Contacto", x.contacto], ["Ejecutiva", x.ejecutiva], ["Estatus", x.estatus],
     ["Vence", vigencia ? "" : vence],

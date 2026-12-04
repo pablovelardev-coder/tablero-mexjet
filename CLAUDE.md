@@ -131,6 +131,14 @@ tarea local nocturna, por el conector de administrador; la app **solo lee**.
 - Las fichas viven en memoria mientras la pestaña está abierta; no se guardan en el
   navegador. **Nunca** van datos de contratos al repo (es público): ni en pruebas.
 - Migración en `supabase/migrations/20261204_contratos_fichas.sql`.
+- **Periodo anual y costos vigentes** *(4-dic-2026, `20261204_contratos_periodo.sql`)*:
+  `periodo_inicio` (de Cobranza; si falta, la app cuenta por aniversario desde `inicio` y lo
+  dice), `horas_periodo`, `horas_voladas_periodo` con su corte `periodo_al`,
+  `directo_vigente_usd_h` + `directo_vigente_anio` (ya con el ajuste anual) y
+  `anualidad_ultima_usd` + `anualidad_ultima_periodo`. Horas por periodo, si no hay dato:
+  total del sistema ÷ años. Lo volado en el periodo solo se muestra si viene del sistema
+  o Cobranza con corte dentro del periodo (en el primer año, es lo volado del contrato).
+  Nada se proyecta.
 
 Tabla **`boards_backup`** — snapshots de `boards`:
 
@@ -210,7 +218,9 @@ sus propias columnas de pipeline y su propio orden de pestañas.
 - **🔒 Contratos** *(Ventas, 4-dic-2026)* — buscador de fichas de contrato (clave, cliente,
   razón social, comprador, matrícula). Se lee **solo al abrir la pestaña** y **solo después
   de la verificación en dos pasos**; marca cada ficha «verificado <fecha>» o «sin verificar»,
-  y el vencimiento «(estimado)» cuando no salió del contrato. Botón «Ocultar contratos».
+  y el vencimiento «(estimado)» cuando no salió del contrato. Cada ficha trae el **periodo
+  actual** (número, inicio, horas del periodo, voladas y por volar en él), el **directo
+  vigente** y la **última anualidad**. Botón «Ocultar contratos».
   Lógica en `js/ui/contratos.js`; prueba en `tests/contratos.test.mjs`.
 - **Capacitación › Inteligencia comercial** — cada nota trae **→ lead en Ventas**:
   pide a nombre de quién va y crea la tarjeta en **Prospecto** (frente
@@ -871,4 +881,8 @@ escribir ésta, una de las 16 pasaba sin importar lo que hiciera el código (un
     tarjetas. Solo Dirección liga por frente. Prueba en `tests/instrumentos.test.mjs`.
 20. Pestaña **🔒 Contratos** en Ventas (`js/ui/contratos.js`) y tabla `contratos`, que solo
     se lee con verificación en dos pasos (aal2), exigida por RLS. Prueba en
+    `tests/contratos.test.mjs`.
+21. Contratos: **periodo anual vigente y costos vigentes** en cada ficha (periodo n de N,
+    inicio del periodo, horas por periodo, voladas y por volar en el periodo, directo
+    vigente, última anualidad). Sin proyecciones. Prueba con reloj fijo en
     `tests/contratos.test.mjs`.
