@@ -1,0 +1,144 @@
+// Pestaña Contratos (Ventas): la ficha de cada contrato —estatus, costos y reglas— para
+// consultarla en segundos, también en llamada desde el celular.
+//
+// 🔒 Los contratos son confidenciales. La base solo los entrega si la sesión pasó por la
+// verificación en dos pasos (nivel aal2): lo exige la política RLS de la tabla `contratos`,
+// así que no depende de esta pantalla. Aquí solo se pide el código antes de leer; con la
+// contraseña sola la consulta regresaría vacía.
+//
+// Solo lectura: la app nunca escribe en `contratos` (la llenan y verifican las sesiones de
+// Claude). Las fichas viven en memoria mientras la pestaña está abierta; no se guardan en
+// el navegador.
+import { sb } from "../config.js";
+import { $, esc } from "../util.js";
+import { consultar } from "../sync.js";
+
+let FILAS = null;      // fichas cargadas; null = aún no se leen
+let pendiente = null;  // evita dos aperturas a la vez
+
+const MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
+const fecha = d => { if (!d) return ""; const [a, m, dd] = d.slice(0, 10).split("-"); return `${+dd} ${MES[+m - 1]} ${a}` };
+const usd = n => n == null || n === "" ? "" : "USD " + Math.round(+n).toLocaleString("es-MX");
+const pct = n => n == null || n === "" ? "" : (+n).toLocaleString("es-MX", { maximumFractionDigits: 2 }) + "%";
+
+function cuerpo(html) { const c = $("ctrCuerpo"); if (c) c.innerHTML = html; return c }
+
+// Se llama al abrir la pestaña. Decide si pide código, ofrece activarlo o ya lee.
+export function abrirContratos() {
+  if (FILAS) { pintar(); return Promise.resolve() }
+  return pendiente ||= decidir().finally(() => { pendiente = null });
+}
+
+async function decidir() {
+  cuerpo(`<p class="sub">Revisando tu sesión…</p>`);
+  const { data: nivel, error } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (error || !nivel) return cuerpo(`<p class="sub">No se pudo revisar la sesión. Vuelve a abrir la pestaña.</p>`);
+  if (nivel.currentLevel === "aal2") return cargar();
+  const { data: f } = await sb.auth.mfa.listFactors();
+  const totp = (f && f.totp || []).find(x => x.status === "verified");
+  return totp ? pedirCodigo(totp.id) : ofrecerAlta();
+}
+
+function formCodigo(boton) {
+  return `<form class="ctr-codigo" id="ctrForm">
+      <input id="ctrCod" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" placeholder="000000" aria-label="Código de 6 dígitos" required>
+      <button class="primary" type="submit">${boton}</button>
+    </form>
+    <p class="msg err" id="ctrErr"></p>`;
+}
+
+async function verificar(factorId, alListo) {
+  const f = $("ctrForm");
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+    const code = $("ctrCod").value.trim();
+    if (!/^\d{6}$/.test(code)) { $("ctrErr").textContent = "Son 6 dígitos."; return }
+    f.querySelector("button").disabled = true;
+    $("ctrErr").textContent = "";
+    const { error } = await sb.auth.mfa.challengeAndVerify({ factorId, code });
+    f.querySelector("button").disabled = false;
+    if (error) { $("ctrErr").textContent = "El código no es correcto o ya expiró. Usa el que está en pantalla ahora."; $("ctrCod").select(); return }
+    alListo();
+  };
+  $("ctrCod").focus();
+}
+
+function pedirCodigo(factorId) {
+  cuerpo(`<p class="sub">Para ver los contratos, escribe el código de 6 dígitos del «Tablero MexJet» en Contraseñas de Apple.</p>${formCodigo("Ver contratos")}`);
+  verificar(factorId, cargar);
+}
+
+function ofrecerAlta() {
+  cuerpo(`<p class="sub">Los contratos están protegidos con una segunda llave: además de tu contraseña, un código de 6 dígitos que cambia cada 30 segundos. Se activa una sola vez.</p>
+    <p><button class="primary" id="ctrAlta">Activar la verificación en dos pasos</button></p>`);
+  $("ctrAlta").onclick = darDeAlta;
+}
+
+async function darDeAlta() {
+  // Un intento anterior que no se terminó deja un factor sin verificar: se quita para empezar limpio.
+  const { data: f } = await sb.auth.mfa.listFactors();
+  for (const x of (f && f.all || []).filter(x => x.status !== "verified")) await sb.auth.mfa.unenroll({ factorId: x.id });
+  const { data, error } = await sb.auth.mfa.enroll({ factorType: "totp", friendlyName: "Tablero MexJet" });
+  if (error || !data) return cuerpo(`<p class="sub">No se pudo activar. Intenta de nuevo en un momento.</p>`);
+  cuerpo(`<ol class="ctr-pasos">
+      <li>En el iPhone abre <b>Contraseñas</b> › <b>Códigos</b> › <b>+</b> y escanea este código QR. Si estás en el mismo iPhone, copia la clave de abajo y elige «Introducir clave de configuración».</li>
+      <li>Escribe aquí el código de 6 dígitos que te muestre.</li>
+    </ol>
+    <img class="ctr-qr" alt="Código QR para la app de códigos" src="${esc(data.totp.qr_code)}">
+    <p class="sub">Clave de configuración: <code class="ctr-clave">${esc(data.totp.secret)}</code></p>
+    ${formCodigo("Confirmar y ver contratos")}`);
+  verificar(data.id, cargar);
+}
+
+async function cargar() {
+  cuerpo(`<p class="sub">Cargando contratos…</p>`);
+  let r;
+  try { r = await consultar(() => sb.from("contratos").select("*").order("clave")) }
+  catch (e) { r = { error: e } }
+  if (r.error) return cuerpo(`<p class="sub">No se pudieron leer los contratos. Revisa la conexión y vuelve a abrir la pestaña.</p>`);
+  FILAS = r.data || [];
+  pintar();
+}
+
+// Lo que se ve: buscador y una tarjeta por contrato.
+export function pintar() {
+  const c = cuerpo(`<input class="ctr-busca" id="ctrBusca" type="search" placeholder="Busca por clave, cliente, razón social, comprador o matrícula" aria-label="Buscar contrato">
+    <div id="ctrLista"></div>
+    <p><button class="mini" id="ctrOcultar" type="button">Ocultar contratos</button></p>`);
+  if (!c) return;
+  $("ctrN").textContent = FILAS.length;
+  const lista = $("ctrLista");
+  const filtrar = () => {
+    const q = $("ctrBusca").value.trim().toLowerCase();
+    const vis = FILAS.filter(x => !q || [x.clave, x.cliente, x.razon_social, x.ebi, x.matricula].some(v => (v || "").toLowerCase().includes(q)));
+    lista.innerHTML = vis.length ? "" : `<p class="sub">Ningún contrato coincide.</p>`;
+    vis.forEach(x => lista.appendChild(tarjeta(x)));
+  };
+  $("ctrBusca").oninput = filtrar;
+  $("ctrOcultar").onclick = () => { FILAS = null; $("ctrN").textContent = ""; cuerpo(`<p class="sub">Contratos ocultos. Vuelve a abrir la pestaña para verlos.</p>`) };
+  filtrar();
+}
+
+function tarjeta(x) {
+  const el = document.createElement("div");
+  el.className = "deuda ctr";
+  const firme = x.verificado_al
+    ? `<span class="badge">verificado ${esc(fecha(x.verificado_al))}</span>`
+    : `<span class="badge warn">sin verificar</span>`;
+  const vence = x.vence ? `${fecha(x.vence)}${x.vence_estimado ? " (estimado)" : ""}` : "";
+  const datos = [
+    ["Equipo", [x.equipo, x.matricula, x.anio_avion].filter(Boolean).join(" · ")],
+    ["Esquema", [x.esquema, pct(x.participacion)].filter(Boolean).join(" · ")],
+    ["Horas/año", x.horas_anio], ["Horas por punto", x.horas_por_punto],
+    ["Inversión", usd(x.inversion_usd)], ["Prenda", usd(x.prenda_usd)],
+    ["Fijo anual", usd(x.fijo_anual_usd)], ["Directo por hora", usd(x.directo_usd_h)],
+    ["Combustible", x.combustible], ["Pagos", x.anualidad],
+    ["Comprador", x.ebi], ["Estatus", x.estatus], ["Vence", vence],
+  ].filter(([, v]) => v !== null && v !== undefined && v !== "");
+  const extra = [["Reglas", x.reglas], ["Notas", x.notas], ["Fuentes", x.fuentes]].filter(([, v]) => v);
+  el.innerHTML = `
+    <div class="deuda-cab"><span class="deuda-quien">${esc(x.clave)}</span>${firme}<span class="deuda-frente">${esc(x.cliente || x.razon_social || "")}</span></div>
+    <dl class="ctr-datos">${datos.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+    ${extra.length ? `<details class="ctr-mas"><summary>Reglas, notas y fuentes</summary>${extra.map(([k, v]) => `<p><b>${esc(k)}.</b> ${esc(v)}</p>`).join("")}</details>` : ""}`;
+  return el;
+}

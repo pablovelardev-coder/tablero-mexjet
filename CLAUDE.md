@@ -118,6 +118,20 @@ pasajeros, clave de reservación, estado `programado|cambio|cancelado|volado`, y
   Antes la lista vivía solo en su `SKILL.md` y el teléfono no la veía.
 - Migración en `supabase/migrations/20261103_vuelos_en_seguimiento.sql`.
 
+Tabla **`contratos`** *(4-dic-2026)* — la **ficha de cada contrato**, ya digerida
+(equipo, esquema, participación, horas, inversión, prenda, fijo, directo, vencimiento,
+reglas, fuentes y `verificado_al`), para consultas rápidas: Pablo pregunta en llamada y
+leer los PDF y Excel tardaba minutos. La llenan y verifican las sesiones de Claude y una
+tarea local nocturna, por el conector de administrador; la app **solo lee**.
+
+- 🔒 **Confidencial, con doble llave.** Las políticas exigen `user_id = auth.uid()` **y**
+  `auth.jwt()->>'aal' = 'aal2'`: con la contraseña sola la tabla regresa vacía. La app pide
+  el código de 6 dígitos (TOTP, `sb.auth.mfa`) antes de leer y ofrece activarlo la primera
+  vez. El candado vive en la base, no en la pantalla. `anon` sin permisos.
+- Las fichas viven en memoria mientras la pestaña está abierta; no se guardan en el
+  navegador. **Nunca** van datos de contratos al repo (es público): ni en pruebas.
+- Migración en `supabase/migrations/20261204_contratos_fichas.sql`.
+
 Tabla **`boards_backup`** — snapshots de `boards`:
 
 | Columna | Notas |
@@ -193,6 +207,11 @@ sus propias columnas de pipeline y su propio orden de pestañas.
   ahí se agrega un cliente (un `INSERT`) o se quita (un `UPDATE activo = false`).
   Lee `vuelos` y `vuelos_vigilados`, no `boards`; si esa lectura falla, solo esta
   pestaña lo dice. Lógica en `js/ui/vuelos.js`; prueba en `tests/vuelos.test.mjs`.
+- **🔒 Contratos** *(Ventas, 4-dic-2026)* — buscador de fichas de contrato (clave, cliente,
+  razón social, comprador, matrícula). Se lee **solo al abrir la pestaña** y **solo después
+  de la verificación en dos pasos**; marca cada ficha «verificado <fecha>» o «sin verificar»,
+  y el vencimiento «(estimado)» cuando no salió del contrato. Botón «Ocultar contratos».
+  Lógica en `js/ui/contratos.js`; prueba en `tests/contratos.test.mjs`.
 - **Capacitación › Inteligencia comercial** — cada nota trae **→ lead en Ventas**:
   pide a nombre de quién va y crea la tarjeta en **Prospecto** (frente
   Prospección, etiqueta Inteligencia, `origen: {feed_id, fuente_url}`), y marca la
@@ -257,7 +276,8 @@ pestaña.
 │       ├── instrumentos.js # Cabina: HUD de Hoy, cintas por frente, bitácora, radar
 │       ├── feed.js         # Capacitación/Entretenimiento/Inteligencia y el botón → lead en Ventas
 │       ├── encargo.js      # 🤖 Encargar a Claude: un INSERT en session_log
-│       └── vuelos.js       # pestaña Vuelos: próximos vuelos y clientes vigilados
+│       ├── vuelos.js       # pestaña Vuelos: próximos vuelos y clientes vigilados
+│       └── contratos.js    # pestaña Contratos: fichas, solo con verificación en dos pasos
 ├── supabase/
 │   ├── migrations/     # cambios de esquema versionados (triggers de boards)
 │   └── tests/          # su prueba en SQL, contra un Postgres local
@@ -267,7 +287,8 @@ pestaña.
 │   ├── fechas.test.mjs # "hoy" en hora local, con el reloj a las 20:00 de Monterrey
 │   ├── lead-desde-nota.test.mjs # botón de Inteligencia → tarjeta en Ventas, sin red
 │   ├── encargo.test.mjs # botón 🤖 Encargar a Claude → fila en session_log, sin red
-│   └── vuelos.test.mjs  # pestaña Vuelos: lista, agregar y quitar sin borrar, sin red
+│   ├── vuelos.test.mjs  # pestaña Vuelos: lista, agregar y quitar sin borrar, sin red
+│   └── contratos.test.mjs # pestaña Contratos: código antes de leer, alta del código, sin red
 ├── README.md
 └── CLAUDE.md           # este archivo
 ```
@@ -779,6 +800,13 @@ Y la pestaña Vuelos (solo próximos, en orden; agregar es un `INSERT` y quitar 
 NODE_PATH="$(npm root -g)" node tests/vuelos.test.mjs
 ```
 
+Y la pestaña Contratos (no lee nada sin el código; código malo avisa; alta de la
+verificación; nada queda guardado en el navegador):
+
+```
+NODE_PATH="$(npm root -g)" node tests/contratos.test.mjs
+```
+
 Antes de dar por buena una prueba, **sabotear el código y ver que falle**. Al
 escribir ésta, una de las 16 pasaba sin importar lo que hiciera el código (un
 `indexOf` que daba -1); solo el sabotaje lo descubrió.
@@ -841,3 +869,6 @@ escribir ésta, una de las 16 pasaba sin importar lo que hiciera el código (un
 19. Personal liga los pendientes a la tarjeta solo por `tids`, como Ventas
     (`js/ui/board.js`): un pendiente suelto de un frente salía en todas sus
     tarjetas. Solo Dirección liga por frente. Prueba en `tests/instrumentos.test.mjs`.
+20. Pestaña **🔒 Contratos** en Ventas (`js/ui/contratos.js`) y tabla `contratos`, que solo
+    se lee con verificación en dos pasos (aal2), exigida por RLS. Prueba en
+    `tests/contratos.test.mjs`.
