@@ -20,6 +20,8 @@ const MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","
 const fecha = d => { if (!d) return ""; const [a, m, dd] = d.slice(0, 10).split("-"); return `${+dd} ${MES[+m - 1]} ${a}` };
 const usd = n => n == null || n === "" ? "" : "USD " + Math.round(+n).toLocaleString("es-MX");
 const pct = n => n == null || n === "" ? "" : (+n).toLocaleString("es-MX", { maximumFractionDigits: 2 }) + "%";
+// Horas en h:mm, como las lleva el sistema (115.32 → 115:19).
+const hm = n => { if (n == null || n === "") return ""; const t = Math.round(Math.abs(+n) * 60); return (+n < 0 ? "−" : "") + Math.floor(t / 60).toLocaleString("es-MX") + ":" + String(t % 60).padStart(2, "0") + " h" };
 
 function cuerpo(html) { const c = $("ctrCuerpo"); if (c) c.innerHTML = html; return c }
 
@@ -126,14 +128,25 @@ function tarjeta(x) {
     ? `<span class="badge">verificado ${esc(fecha(x.verificado_al))}</span>`
     : `<span class="badge warn">sin verificar</span>`;
   const vence = x.vence ? `${fecha(x.vence)}${x.vence_estimado ? " (estimado)" : ""}` : "";
+  const vigencia = x.inicio && x.vence ? `${fecha(x.inicio)} – ${vence}${x.anios ? ` (${x.anios} años)` : ""}` : "";
+  // Horas: lo que trae el sistema (total del contrato, voladas y pendientes). Lo que no se
+  // vuela se pierde según el contrato, así que no se proyecta nada a futuro.
+  const horas = x.horas_contrato != null ? [
+    ["Horas del contrato", hm(x.horas_contrato)],
+    ["Voladas", hm(x.horas_voladas)],
+    ["Pendientes", hm(x.horas_faltantes) + (x.suite_al ? ` · sistema al ${fecha(x.suite_al)}` : "")],
+  ] : [];
   const datos = [
+    ["Vigencia", vigencia],
     ["Equipo", [x.equipo, x.matricula, x.anio_avion].filter(Boolean).join(" · ")],
-    ["Esquema", [x.esquema, pct(x.participacion)].filter(Boolean).join(" · ")],
+    ["Esquema", [x.paquete || x.esquema, pct(x.participacion)].filter(Boolean).join(" · ")],
+    ...horas,
     ["Horas/año", x.horas_anio], ["Horas por punto", x.horas_por_punto],
     ["Inversión", usd(x.inversion_usd)], ["Prenda", usd(x.prenda_usd)],
     ["Fijo anual", usd(x.fijo_anual_usd)], ["Directo por hora", usd(x.directo_usd_h)],
     ["Combustible", x.combustible], ["Pagos", x.anualidad],
-    ["Comprador", x.ebi], ["Estatus", x.estatus], ["Vence", vence],
+    ["Comprador", x.ebi], ["Contacto", x.contacto], ["Ejecutiva", x.ejecutiva], ["Estatus", x.estatus],
+    ["Vence", vigencia ? "" : vence],
   ].filter(([, v]) => v !== null && v !== undefined && v !== "");
   const extra = [["Reglas", x.reglas], ["Notas", x.notas], ["Fuentes", x.fuentes]].filter(([, v]) => v);
   el.innerHTML = `
