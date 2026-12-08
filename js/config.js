@@ -1,6 +1,10 @@
 // Configuración y constantes del tablero.
 // La clave es la anon key pública: por sí sola no da acceso, todo está protegido con RLS.
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+// La librería de Supabase llega de un servicio externo. Versión fija (no «la última 2.x»,
+// que cambia sola) y un segundo servicio de respaldo por si el primero no contesta.
+const SB_LIB = "@supabase/supabase-js@2.120.0";
+const { createClient } = await import(`https://esm.sh/${SB_LIB}`)
+  .catch(() => import(`https://cdn.jsdelivr.net/npm/${SB_LIB}/+esm`));
 
 const SB_URL = "https://hiofkvotqppahhzoaybr.supabase.co";
 const SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imhpb2Zrdm90cXBwYWhoem9heWJyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODEyNzk1NTUsImV4cCI6MjA5Njg1NTU1NX0.h_4rD9hKANbRkX7MqmcO5myQr5WNulIZXoQ4879Paic";
