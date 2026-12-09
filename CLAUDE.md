@@ -882,6 +882,11 @@ escribir ésta, una de las 16 pasaba sin importar lo que hiciera el código (un
 20. Pestaña **🔒 Contratos** en Ventas (`js/ui/contratos.js`) y tabla `contratos`, que solo
     se lee con verificación en dos pasos (aal2), exigida por RLS. Prueba en
     `tests/contratos.test.mjs`.
+22. **Arranque sin pantalla en blanco** (`js/main.js`): leer los tableros tiene límite de
+    15 s (`ARRANQUE_MS`); mientras dice «Cargando tableros…» y, si no termina o truena,
+    avisa con «Volver a intentar» (recarga) **sin pintar ni escribir** datos a medias.
+    supabase-js en versión fija (2.120.0) con respaldo en jsDelivr si esm.sh no contesta.
+    Pasó el fin de semana del 5-dic-2026. Pruebas en `tests/sync.test.mjs`.
 21. Contratos: **periodo anual vigente y costos vigentes** en cada ficha (periodo n de N,
     inicio del periodo, horas por periodo, voladas y por volar en el periodo, directo
     vigente, última anualidad). Sin proyecciones. Prueba con reloj fijo en

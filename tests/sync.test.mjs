@@ -371,6 +371,47 @@ caso("App completa: arranca, lee los 3 tableros y NO escribe nada al arrancar; l
   await ctx.close();
 });
 
+// --- Arranque que no termina: nunca pantalla vacía (5-dic-2026) ---------------------
+async function arranqueQue(responde) {
+  const { page, ctx } = await nuevaPagina({
+    url: "/index.html",
+    reloj: true,
+    antes: `window.__sesion = { user: { id: "u-prueba", email: "prueba@ejemplo.com" } };
+            window.__resp.select = ${responde};`,
+  });
+  return { page, ctx };
+}
+const aviso = page => ev(page, () => { const a = document.getElementById("arranque"); return a.classList.contains("hidden") ? "" : a.textContent.replace(/\s+/g, " ").trim() });
+
+caso("Lectura colgada al arrancar: dice «Cargando…», a los 15 s avisa con «Volver a intentar», no pinta ni escribe", async () => {
+  const { page, ctx } = await arranqueQue("() => new Promise(() => {})");
+  await page.clock.runFor(1000);
+  assert.match(await aviso(page), /Cargando tableros/, "mientras carga no debe quedar en blanco");
+  await page.clock.runFor(15000);
+  assert.match(await aviso(page), /No se pudieron cargar los tableros.*Volver a intentar/);
+  assert.equal(await page.locator("#btnReintentar").count(), 1);
+  assert.equal(await page.locator(".tab").count(), 0, "con datos a medias no se pintan pestañas");
+  assert.match(await sync(page), /error/);
+  assert.equal(upserts(await log(page)), 0, "🔴 no debe escribir nada");
+  await ctx.close();
+});
+
+caso("Lectura que truena al arrancar: avisa en vez de quedarse vacía", async () => {
+  const { page, ctx } = await arranqueQue("() => Promise.reject(new TypeError('Load failed'))");
+  for (let i = 0; i < 20 && !/No se pudieron/.test(await aviso(page)); i++) await page.clock.runFor(100);
+  assert.match(await aviso(page), /No se pudieron cargar los tableros/);
+  assert.equal(upserts(await log(page)), 0);
+  await ctx.close();
+});
+
+caso("Arranque normal: el aviso de carga desaparece", async () => {
+  const { page, ctx } = await arranqueQue("k => ({ data: { data: { cards: [{ id: k + '-1', title: 'T', col: 'lead', labels: [], checklist: [] }], tasks: [], rems: [], frentes: [] } }, error: null })");
+  for (let i = 0; i < 50 && !/^✓ sincronizado/.test(await sync(page)); i++) await page.clock.runFor(100);
+  assert.equal(await aviso(page), "");
+  assert.ok(await page.locator(".tab").count() > 0);
+  await ctx.close();
+});
+
 // --- Corre ----------------------------------------------------------------------
 navegador = await chromium.launch();
 let fallas = 0;

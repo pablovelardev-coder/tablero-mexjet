@@ -14,10 +14,38 @@ import { initRems } from "./ui/rems.js";
 import { $ } from "./util.js";
 import { on } from "./bus.js";
 
+// Si leer los tableros no termina en este tiempo, se avisa en vez de dejar la pantalla
+// vacía. Pasó el fin de semana del 5-dic-2026: «pantalla en blanco». La causa más
+// probable es una consulta colgada —en el iPhone, al volver tras días en segundo plano,
+// con la sesión vencida— y `start()` la esperaba sin límite antes de dibujar nada.
+export const ARRANQUE_MS = 15000;
+const conTiempo = (p, ms) => Promise.race([p, new Promise((_, ko) => setTimeout(() => ko(new Error("tiempo agotado")), ms))]);
+
+function avisoArranque(html) {
+  const a = $("arranque");
+  a.innerHTML = html;
+  a.classList.toggle("hidden", !html);
+}
+
 async function start() {
   $("gate").classList.add("hidden");
   $("app").classList.remove("hidden");
-  await Promise.all([loadBoard("ventas"), loadBoard("direccion"), loadBoard("personal")]);
+  avisoArranque(`<p class="sub">Cargando tableros…</p>`);
+  try {
+    await conTiempo(Promise.all([loadBoard("ventas"), loadBoard("direccion"), loadBoard("personal")]), ARRANQUE_MS);
+  } catch (e) {
+    // ⚠️ No se pinta nada: con datos a medias, un cambio del usuario podría
+    // guardarse encima de los tableros reales. Se recarga la página, que es lo
+    // que destraba la sesión.
+    console.warn("No terminó de cargar los tableros:", e && e.message);
+    setSync("error");
+    avisoArranque(`<p><b>No se pudieron cargar los tableros.</b></p>
+      <p class="sub">La conexión o la sesión se quedó colgada. Volver a intentar casi siempre lo arregla.</p>
+      <p><button class="primary" id="btnReintentar" type="button">Volver a intentar</button></p>`);
+    $("btnReintentar").onclick = () => location.reload();
+    return;
+  }
+  avisoArranque("");
   subscribeBoards(renderAll);
   vigilarRegreso();
   buildTabs();

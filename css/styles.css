@@ -427,3 +427,6 @@ dialog::backdrop{background:rgba(0,0,0,.32);-webkit-backdrop-filter:blur(3px);ba
 .ctr-qr{width:180px;height:180px;background:#fff;border-radius:12px;padding:8px}
 .ctr-clave{word-break:break-all}
 .ctr-pasos{padding-left:20px;margin:0 0 10px}
+
+/* Aviso de arranque: «Cargando tableros…» o el error con «Volver a intentar». */
+.arranque{margin:24px auto;max-width:560px;padding:20px;text-align:center}
